@@ -53,6 +53,20 @@ describe("RateLimitedFetcher", () => {
     expect(url.searchParams.has("x")).toBe(false);
   });
 
+  it("emits array query values as repeated params", async () => {
+    let capturedUrl = "";
+    const fetchImpl = vi.fn(async (url: string) => {
+      capturedUrl = url;
+      return jsonResponse([]);
+    });
+    const { fetcher } = makeFetcher(fetchImpl as unknown as typeof fetch);
+
+    await fetcher.getJson("/markets", { query: { condition_ids: ["0xaaa", "0xbbb"] } });
+
+    const url = new URL(capturedUrl);
+    expect(url.searchParams.getAll("condition_ids")).toEqual(["0xaaa", "0xbbb"]);
+  });
+
   it("retries on 429 then succeeds", async () => {
     const fetchImpl = vi
       .fn()

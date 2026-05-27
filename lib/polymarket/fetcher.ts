@@ -15,7 +15,10 @@ type FetchImpl = typeof fetch;
 type SleepImpl = (ms: number) => Promise<void>;
 const defaultSleep: SleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export type QueryParams = Record<string, string | number | boolean | undefined | null>;
+export type QueryParams = Record<
+  string,
+  string | number | boolean | string[] | undefined | null
+>;
 
 /**
  * Spaces requests to at most `maxReqPerSec` by handing out monotonically
@@ -121,7 +124,14 @@ export class RateLimitedFetcher {
     const url = new URL(this.baseUrl + (path.startsWith("/") ? path : `/${path}`));
     if (query) {
       for (const [key, value] of Object.entries(query)) {
-        if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+        if (value === undefined || value === null) continue;
+        if (Array.isArray(value)) {
+          // Repeated params, e.g. ?condition_ids=a&condition_ids=b — Gamma
+          // ignores comma-joined lists, so each value gets its own pair.
+          for (const v of value) url.searchParams.append(key, String(v));
+        } else {
+          url.searchParams.set(key, String(value));
+        }
       }
     }
     return url.toString();

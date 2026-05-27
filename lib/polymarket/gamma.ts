@@ -9,12 +9,14 @@ import { gammaMarketSchema, type GammaMarket } from "@/lib/polymarket/types";
  */
 
 const MAX_LIMIT = 500;
+/** condition_ids are repeated params; keep batches well under any URL length limit. */
+const CONDITION_ID_BATCH = 50;
 
 export interface MarketsFilter {
   active?: boolean;
   closed?: boolean;
   archived?: boolean;
-  /** condition_ids — plural; the singular `condition_id` is silently ignored. */
+  /** condition_ids — plural, sent as repeated params. The singular form is ignored. */
   conditionIds?: string[];
   /** end_date_min / end_date_max, ISO 8601. */
   endDateMin?: string;
@@ -28,12 +30,18 @@ function toQuery(filter: MarketsFilter) {
     active: filter.active,
     closed: filter.closed,
     archived: filter.archived,
-    condition_ids: filter.conditionIds?.join(","),
+    condition_ids: filter.conditionIds, // array → repeated params (see fetcher.buildUrl)
     end_date_min: filter.endDateMin,
     end_date_max: filter.endDateMax,
     limit: filter.limit ?? MAX_LIMIT,
     offset: filter.offset ?? 0,
   };
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
 }
 
 /** One page of /markets. Use `iterateMarkets` to walk every page. */
@@ -60,13 +68,28 @@ export async function* iterateMarkets(
   }
 }
 
-/** Fetches markets by condition_id. Returns one entry per id that exists. */
+/**
+ * Fetches markets by condition_id regardless of state. Gamma's default filter
+ * returns only OPEN markets and `closed=true` returns only CLOSED ones, so we
+ * make two passes per batch and merge — there is no single call that returns
+ * both. Returns one entry per id that exists.
+ *
+ * TODO(polysmart): very old markets that are `archived=true` may still be
+ * missed; add an archived pass if backfill turns up gaps. Note to Travis.
+ */
 export async function getMarketsByConditionIds(
   conditionIds: string[],
   fetcher: RateLimitedFetcher = gammaFetcher,
 ): Promise<GammaMarket[]> {
   if (conditionIds.length === 0) return [];
-  return getMarkets({ conditionIds, limit: conditionIds.length }, fetcher);
+  const byId = new Map<string, GammaMarket>();
+  for (const batch of chunk(conditionIds, CONDITION_ID_BATCH)) {
+    for (const closed of [undefined, true] as const) {
+      const page = await getMarkets({ conditionIds: batch, closed, limit: batch.length }, fetcher);
+      for (const market of page) byId.set(market.conditionId, market);
+    }
+  }
+  return [...byId.values()];
 }
 
 /** Single market by slug, or null if not found. */
