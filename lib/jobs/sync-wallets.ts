@@ -24,6 +24,7 @@ import { classifyStoredWallet } from "@/lib/backtest/classify-wallets";
  */
 
 const BATCH_SIZE = 500;
+const PROGRESS_EVERY = 2000; // log a progress line every N activities pulled
 
 export interface SyncWalletsOptions {
   db?: Database.Database;
@@ -60,11 +61,17 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
   if (opts.walletLimit !== undefined) wallets = wallets.slice(0, opts.walletLimit);
 
   let tradesInserted = 0;
+  let index = 0;
+  console.log(`sync:wallets — ${wallets.length} wallet(s) to process`);
 
   for (const { proxy_wallet, last_synced_ts } of wallets) {
+    index += 1;
+    let pulled = 0;
+    let nextMark = PROGRESS_EVERY;
     let pending: TradeRow[] = [];
     let latestName: string | null = null;
     let latestPseudonym: string | null = null;
+    console.log(`[${index}/${wallets.length}] ${proxy_wallet}: syncing${last_synced_ts ? ` since ${new Date(last_synced_ts * 1000).toISOString().slice(0, 10)}` : " (full history)"}…`);
 
     const flush = () => {
       if (pending.length === 0) return;
@@ -82,7 +89,12 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       latestName = item.name ?? latestName;
       latestPseudonym = item.pseudonym ?? latestPseudonym;
       pending.push(toTradeRow(proxy_wallet, item));
+      pulled += 1;
       if (pending.length >= BATCH_SIZE) flush();
+      if (pulled >= nextMark) {
+        console.log(`    …${pulled} activities pulled`);
+        nextMark += PROGRESS_EVERY;
+      }
     }
     flush();
 
@@ -92,7 +104,7 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       display_name: latestName,
     });
     const { classification } = classifyStoredWallet(db, proxy_wallet);
-    console.log(`wallet ${proxy_wallet}: synced (${classification})`);
+    console.log(`[${index}/${wallets.length}] ${proxy_wallet}: ${pulled} activities → ${classification}`);
   }
 
   return { walletsProcessed: wallets.length, tradesInserted };
@@ -100,8 +112,16 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
 
 if (isEntrypoint(import.meta.url)) {
   // --limit N caps how many wallets are synced (the full pull can be very large).
-  const limit = getArg("limit");
-  syncWallets({ walletLimit: limit ? Number(limit) : undefined })
+  const limitArg = getArg("limit");
+  let walletLimit: number | undefined;
+  if (limitArg !== undefined) {
+    walletLimit = Number(limitArg);
+    if (!Number.isInteger(walletLimit) || walletLimit <= 0) {
+      console.error(`--limit must be a positive integer (got "${limitArg}"). Omit it to sync all wallets.`);
+      process.exit(1);
+    }
+  }
+  syncWallets({ walletLimit })
     .then((s) =>
       console.log(`Done: ${s.walletsProcessed} wallets, ${s.tradesInserted} new trades`),
     )

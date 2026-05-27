@@ -45,6 +45,13 @@ class RateLimiter {
   }
 }
 
+export interface RetryInfo {
+  url: string;
+  status?: number;
+  attempt: number;
+  delayMs: number;
+}
+
 export interface RateLimitedFetcherOptions {
   baseUrl: string;
   maxReqPerSec: number;
@@ -54,6 +61,8 @@ export interface RateLimitedFetcherOptions {
   fetchImpl?: FetchImpl;
   /** Injectable for tests so backoff/limiter waits are instant. */
   sleepImpl?: SleepImpl;
+  /** Called before each retry so callers can surface backoff visibility. */
+  onRetry?: (info: RetryInfo) => void;
 }
 
 export interface GetJsonOptions {
@@ -75,13 +84,15 @@ export class RateLimitedFetcher {
   private readonly baseBackoffMs: number;
   private readonly fetchImpl: FetchImpl;
   private readonly sleep: SleepImpl;
+  private readonly onRetry?: (info: RetryInfo) => void;
 
   constructor(opts: RateLimitedFetcherOptions) {
     this.baseUrl = opts.baseUrl.replace(/\/+$/, "");
-    this.maxRetries = opts.maxRetries ?? 4;
+    this.maxRetries = opts.maxRetries ?? 6;
     this.baseBackoffMs = opts.baseBackoffMs ?? 500;
     this.fetchImpl = opts.fetchImpl ?? fetch;
     this.sleep = opts.sleepImpl ?? defaultSleep;
+    this.onRetry = opts.onRetry;
     this.limiter = new RateLimiter(opts.maxReqPerSec, this.sleep);
   }
 
@@ -97,21 +108,27 @@ export class RateLimitedFetcher {
       try {
         res = await this.fetchImpl(url, { signal: options.signal });
       } catch (err) {
-        // Network error — retry like a 5xx.
+        // Network error (DNS, reset, timeout) — retry like a 5xx.
         if (attempt < maxRetries) {
-          await this.sleep(this.backoffMs(attempt));
+          const delayMs = this.backoffMs(attempt);
+          this.onRetry?.({ url, attempt: attempt + 1, delayMs });
+          await this.sleep(delayMs);
           attempt += 1;
           continue;
         }
-        throw new FetcherError(`GET ${url} failed: ${(err as Error).message}`);
+        const cause = (err as Error).cause;
+        throw new FetcherError(
+          `GET ${url} failed (network, after ${maxRetries} retries): ${(err as Error).message}${cause ? ` — ${String(cause)}` : ""}`,
+        );
       }
 
       if (res.ok) return res.json();
 
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < maxRetries) {
-        const retryAfterMs = this.parseRetryAfter(res.headers.get("retry-after"));
-        await this.sleep(retryAfterMs ?? this.backoffMs(attempt));
+        const delayMs = this.parseRetryAfter(res.headers.get("retry-after")) ?? this.backoffMs(attempt);
+        this.onRetry?.({ url, status: res.status, attempt: attempt + 1, delayMs });
+        await this.sleep(delayMs);
         attempt += 1;
         continue;
       }
@@ -150,14 +167,24 @@ export class RateLimitedFetcher {
   }
 }
 
+function logRetry(api: string): (info: RetryInfo) => void {
+  return ({ status, attempt, delayMs, url }) =>
+    console.warn(
+      `[${api}] retry ${attempt} in ${Math.round(delayMs)}ms ` +
+        `(${status ? `HTTP ${status}` : "network"}): ${url}`,
+    );
+}
+
 /** Shared Data API fetcher — ~30 req/s ceiling, we cap at 25 (config). */
 export const dataFetcher = new RateLimitedFetcher({
   baseUrl: config.polymarket.dataBaseUrl,
   maxReqPerSec: config.polymarket.maxReqPerSec,
+  onRetry: logRetry("data"),
 });
 
 /** Gamma is much stricter (~60 req/min); throttle it separately (gotcha #8). */
 export const gammaFetcher = new RateLimitedFetcher({
   baseUrl: config.polymarket.gammaBaseUrl,
   maxReqPerSec: 1,
+  onRetry: logRetry("gamma"),
 });
