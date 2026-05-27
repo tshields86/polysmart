@@ -67,6 +67,7 @@ export async function syncLeaderboard(
           proxy_wallet: wallet,
           profit_usd: entry.pnl,
           volume_usd: entry.vol,
+          source: "live",
         });
         rows += 1;
         if (upsertWalletSeen(db, { proxy_wallet: wallet, display_name: entry.userName ?? null })) {

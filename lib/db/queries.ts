@@ -25,6 +25,8 @@ const SQL = {
   selectWalletTrades: load("select_wallet_trades.sql"),
   selectWalletMarketResolutions: load("select_wallet_market_resolutions.sql"),
   updateWalletClassification: load("update_wallet_classification.sql"),
+  selectAllWalletTrades: load("select_all_wallet_trades.sql"),
+  selectResolvedMarkets: load("select_resolved_markets.sql"),
 } as const;
 
 export interface LeaderboardSnapshotRow {
@@ -35,6 +37,7 @@ export interface LeaderboardSnapshotRow {
   proxy_wallet: string;
   profit_usd: number;
   volume_usd: number;
+  source: "live" | "reconstructed";
 }
 
 export function insertLeaderboardSnapshot(
@@ -156,4 +159,14 @@ export function updateWalletClassification(
   },
 ): void {
   db.prepare(SQL.updateWalletClassification).run(row);
+}
+
+export type AllWalletTradeRow = WalletTradeRow & { proxy_wallet: string };
+
+export function selectAllWalletTrades(db: Database.Database): AllWalletTradeRow[] {
+  return db.prepare(SQL.selectAllWalletTrades).all() as AllWalletTradeRow[];
+}
+
+export function selectResolvedMarkets(db: Database.Database): MarketResolutionRow[] {
+  return db.prepare(SQL.selectResolvedMarkets).all() as MarketResolutionRow[];
 }

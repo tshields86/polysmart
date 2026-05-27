@@ -31,6 +31,7 @@ CREATE TABLE leaderboard_snapshots (
   proxy_wallet  TEXT    NOT NULL,
   profit_usd    REAL,
   volume_usd    REAL,
+  source        TEXT    NOT NULL DEFAULT 'live', -- 'live' | 'reconstructed'
   PRIMARY KEY (snapshot_date, "window", sort_by, rank)
 );
 

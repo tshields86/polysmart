@@ -19,6 +19,7 @@
     "sync:trades": "tsx lib/jobs/sync-trades.ts",
     "backtest": "tsx scripts/run-backtest.ts",
     "backtest:sensitivity": "tsx scripts/run-sensitivity.ts",
+    "backfill:leaderboard": "tsx scripts/backfill-leaderboard.ts",
     "inspect:wallet": "tsx scripts/inspect-wallet.ts",
     "classify:all": "tsx scripts/classify-all.ts"
   },
