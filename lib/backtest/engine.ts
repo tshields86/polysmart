@@ -45,9 +45,13 @@ export interface BacktestResult {
   trades: SimulatedTrade[];
 }
 
-/** Builds full params from config, requiring only the eval window. */
+/**
+ * Builds full params from config, requiring only the eval window. Overrides
+ * with an `undefined` value are IGNORED (so a CLI flag the user didn't pass
+ * doesn't clobber the config default).
+ */
 export function paramsFromConfig(overrides: Partial<BacktestParams> = {}): BacktestParams {
-  return {
+  const base: BacktestParams = {
     evalStartTs: 0,
     evalEndTs: 0,
     rebalanceSeconds: config.backtest.rebalanceDays * DAY,
@@ -58,8 +62,12 @@ export function paramsFromConfig(overrides: Partial<BacktestParams> = {}): Backt
     mmFilterMode: "strict",
     thresholds: DEFAULT_THRESHOLDS,
     allowSourceExit: config.backtest.allowSourceExit,
-    ...overrides,
   };
+  const writable = base as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value !== undefined) writable[key] = value;
+  }
+  return base;
 }
 
 export function runBacktest(

@@ -124,6 +124,18 @@ describe("runBacktest", () => {
     expect(simCount).toBe(2);
   });
 
+  it("paramsFromConfig ignores undefined overrides (keeps config defaults)", () => {
+    const p = paramsFromConfig({
+      evalStartTs: 1,
+      evalEndTs: 2,
+      leaderboardWindow: undefined,
+      lagSeconds: undefined,
+    });
+    expect(p.leaderboardWindow).toBe("30d");
+    expect(p.lagSeconds).toBe(15 * 60);
+    expect(p.evalStartTs).toBe(1);
+  });
+
   it("filters out non-smart wallets when mmFilterMode is strict", () => {
     const db = freshDb();
     seedScenario(db);
