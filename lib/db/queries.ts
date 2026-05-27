@@ -22,6 +22,9 @@ const SQL = {
   updateWalletAfterSync: load("update_wallet_after_sync.sql"),
   selectConditionIdsNeedingSync: load("select_condition_ids_needing_sync.sql"),
   upsertMarket: load("upsert_market.sql"),
+  selectWalletTrades: load("select_wallet_trades.sql"),
+  selectWalletMarketResolutions: load("select_wallet_market_resolutions.sql"),
+  updateWalletClassification: load("update_wallet_classification.sql"),
 } as const;
 
 export interface LeaderboardSnapshotRow {
@@ -109,4 +112,48 @@ export interface MarketRow {
 
 export function upsertMarket(db: Database.Database, row: MarketRow): void {
   db.prepare(SQL.upsertMarket).run(row);
+}
+
+export interface WalletTradeRow {
+  condition_id: string;
+  asset: string;
+  side: string;
+  size: number;
+  usdc_size: number;
+  price: number;
+  timestamp: number;
+  outcome_idx: number | null;
+}
+
+export function selectWalletTrades(db: Database.Database, proxyWallet: string): WalletTradeRow[] {
+  return db.prepare(SQL.selectWalletTrades).all({ proxy_wallet: proxyWallet }) as WalletTradeRow[];
+}
+
+export interface MarketResolutionRow {
+  condition_id: string;
+  resolved: number;
+  end_date_ts: number | null;
+  resolved_outcome_idx: number | null;
+  resolved_outcome_price: number | null;
+}
+
+export function selectWalletMarketResolutions(
+  db: Database.Database,
+  proxyWallet: string,
+): MarketResolutionRow[] {
+  return db
+    .prepare(SQL.selectWalletMarketResolutions)
+    .all({ proxy_wallet: proxyWallet }) as MarketResolutionRow[];
+}
+
+export function updateWalletClassification(
+  db: Database.Database,
+  row: {
+    proxy_wallet: string;
+    classification: string;
+    reason: string;
+    classified_at_ts: number;
+  },
+): void {
+  db.prepare(SQL.updateWalletClassification).run(row);
 }

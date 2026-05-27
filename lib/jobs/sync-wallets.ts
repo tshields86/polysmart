@@ -10,16 +10,17 @@ import {
 import { dataFetcher, RateLimitedFetcher } from "@/lib/polymarket/fetcher";
 import { iterateActivity } from "@/lib/polymarket/data";
 import type { ActivityItem } from "@/lib/polymarket/types";
+import { classifyStoredWallet } from "@/lib/backtest/classify-wallets";
 
 /**
  * sync:wallets — for each non-excluded wallet, pulls /activity since its sync
- * cursor and upserts trade rows in batches, then recomputes the cursor. First
- * sync of a wallet can be thousands of trades, so we commit in batches of 500
- * (TECHNICAL_SPEC §sync:wallets).
+ * cursor and upserts trade rows in batches, then recomputes the cursor and
+ * re-runs the classifier. First sync of a wallet can be thousands of trades,
+ * so we commit in batches of 500 (TECHNICAL_SPEC §sync:wallets).
  *
- * TODO(polysmart): re-run the classifier after a wallet gains trades. The
- * classifier lands in step 5 (lib/backtest/filters.ts); wire it here then.
- * Note to Travis.
+ * Classification is most accurate once sync:markets has run (it needs market
+ * resolution state); it degrades gracefully otherwise. Re-run classify:all
+ * after a markets sync to refresh.
  */
 
 const BATCH_SIZE = 500;
@@ -90,7 +91,8 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       pseudonym: latestPseudonym,
       display_name: latestName,
     });
-    console.log(`wallet ${proxy_wallet}: synced`);
+    const { classification } = classifyStoredWallet(db, proxy_wallet);
+    console.log(`wallet ${proxy_wallet}: synced (${classification})`);
   }
 
   return { walletsProcessed: wallets.length, tradesInserted };
