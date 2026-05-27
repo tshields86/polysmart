@@ -27,6 +27,10 @@ const SQL = {
   updateWalletClassification: load("update_wallet_classification.sql"),
   selectAllWalletTrades: load("select_all_wallet_trades.sql"),
   selectResolvedMarkets: load("select_resolved_markets.sql"),
+  selectAllMarkets: load("select_all_markets.sql"),
+  selectLeaderboardAt: load("select_leaderboard_at.sql"),
+  insertBacktestRun: load("insert_backtest_run.sql"),
+  insertSimulatedTrade: load("insert_simulated_trade.sql"),
 } as const;
 
 export interface LeaderboardSnapshotRow {
@@ -161,7 +165,10 @@ export function updateWalletClassification(
   db.prepare(SQL.updateWalletClassification).run(row);
 }
 
-export type AllWalletTradeRow = WalletTradeRow & { proxy_wallet: string };
+export type AllWalletTradeRow = WalletTradeRow & {
+  proxy_wallet: string;
+  transaction_hash: string;
+};
 
 export function selectAllWalletTrades(db: Database.Database): AllWalletTradeRow[] {
   return db.prepare(SQL.selectAllWalletTrades).all() as AllWalletTradeRow[];
@@ -169,4 +176,74 @@ export function selectAllWalletTrades(db: Database.Database): AllWalletTradeRow[
 
 export function selectResolvedMarkets(db: Database.Database): MarketResolutionRow[] {
   return db.prepare(SQL.selectResolvedMarkets).all() as MarketResolutionRow[];
+}
+
+export interface MarketMetaRow {
+  condition_id: string;
+  slug: string | null;
+  question: string | null;
+  event_slug: string | null;
+  end_date_ts: number | null;
+  closed: number;
+  resolved: number;
+  resolved_outcome_idx: number | null;
+  resolved_outcome_price: number | null;
+  outcome_tokens_json: string | null;
+  last_synced_ts: number | null;
+}
+
+export function selectAllMarkets(db: Database.Database): MarketMetaRow[] {
+  return db.prepare(SQL.selectAllMarkets).all() as MarketMetaRow[];
+}
+
+export function selectLeaderboardAt(
+  db: Database.Database,
+  params: { date: string; window: string; sort_by: string },
+): { proxy_wallet: string; rank: number }[] {
+  return db.prepare(SQL.selectLeaderboardAt).all(params) as {
+    proxy_wallet: string;
+    rank: number;
+  }[];
+}
+
+export interface BacktestRunRow {
+  created_at_ts: number;
+  params_json: string;
+  eval_start_ts: number;
+  eval_end_ts: number;
+  n_signals: number;
+  n_resolved: number;
+  total_pnl_usd: number;
+  total_capital_deployed_usd: number;
+  roi_pct: number;
+  sharpe: number;
+  max_dd_pct: number;
+  win_rate: number;
+}
+
+/** Inserts a backtest run and returns its new id. */
+export function insertBacktestRun(db: Database.Database, row: BacktestRunRow): number {
+  return Number(db.prepare(SQL.insertBacktestRun).run(row).lastInsertRowid);
+}
+
+export interface SimulatedTradeRow {
+  backtest_run_id: number;
+  source_tx_hash: string;
+  source_wallet: string;
+  condition_id: string;
+  asset: string;
+  side: string;
+  signal_ts: number;
+  fill_ts: number;
+  signal_price: number;
+  fill_price: number;
+  size_usd: number;
+  size_shares: number;
+  exit_price: number | null;
+  pnl_usd: number | null;
+  resolved: number;
+}
+
+export function insertSimulatedTrade(db: Database.Database, row: SimulatedTradeRow): void {
+  db.prepare(SQL.insertSimulatedTrade).run(row);
 }
