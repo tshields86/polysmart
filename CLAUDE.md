@@ -121,6 +121,8 @@ See `TECHNICAL_SPEC.md` §File Structure for the canonical layout. Quick referen
 
 9. **The community-maintained Data API docs are more complete than the official ones.** See "Resources" below.
 
+10. **`/activity` caps offset at 3000** ("max historical activity offset of 3000 exceeded" → 400). You cannot reach deep history by offset alone. `iterateActivity` works around this with time-windowed pagination: it's newest-first (`sortBy=TIMESTAMP` is DESC) and `end` is an upper-bound timestamp filter, so it pages by offset within a window then advances `end` past the oldest item seen.
+
 ## Definition of "done" for any task
 
 - `npm run typecheck` passes

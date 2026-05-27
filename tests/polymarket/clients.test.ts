@@ -78,6 +78,34 @@ describe("data client", () => {
     expect(items).toHaveLength(503);
   });
 
+  it("advances the time window past the offset cap (deep history)", async () => {
+    // 1200 items, newest first (descending timestamps). With maxOffset=2 the
+    // window advances after each full 500-item page.
+    const all = Array.from({ length: 1200 }, (_, i) => ({
+      proxyWallet: "0xw",
+      timestamp: 1200 - i, // strictly descending
+      conditionId: "0xc",
+      type: "TRADE",
+      asset: `${i}`,
+      side: "BUY",
+      size: 1,
+      usdcSize: 1,
+      price: 0.5,
+      outcomeIndex: 0,
+      transactionHash: `0x${i}`,
+    }));
+    const fetcher = stubFetcher((url: string) => {
+      const params = new URL(url).searchParams;
+      const end = params.get("end");
+      const offset = Number(params.get("offset") ?? "0");
+      const filtered = end == null ? all : all.filter((x) => x.timestamp <= Number(end));
+      return filtered.slice(offset, offset + 500);
+    });
+
+    const items = await getActivity({ user: "0xw" }, fetcher, { maxOffset: 2 });
+    expect(items).toHaveLength(1200); // all reached, none duplicated
+  });
+
   it("parses trades (no usdcSize field)", async () => {
     const trades = await getTrades({}, stubFetcher(loadFixture("data-trades")));
     expect(trades).toHaveLength(1);

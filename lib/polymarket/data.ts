@@ -45,29 +45,61 @@ export interface ActivityParams {
   sortBy?: string; // defaults to TIMESTAMP
 }
 
-/** Walks every page of a wallet's /activity (offset/limit, max 500/page). */
+// The Data API 400s past offset 3000 ("max historical activity offset of 3000
+// exceeded"), so we can't reach deep history by offset alone. /activity is
+// newest-first and `end` is an upper-bound timestamp filter, so we page by
+// offset within a window, then advance `end` just past the oldest item seen.
+const ACTIVITY_MAX_OFFSET = 2500; // offset + limit stays <= 3000
+
+/**
+ * Walks a wallet's full /activity history, newest first, using time-windowed
+ * pagination to get around the offset cap. Deduplicates across window
+ * boundaries by (transactionHash, asset).
+ */
 export async function* iterateActivity(
   params: ActivityParams,
   fetcher: RateLimitedFetcher = dataFetcher,
+  opts: { maxOffset?: number } = {},
 ): AsyncGenerator<ActivityItem> {
   const limit = MAX_LIMIT;
-  let offset = 0;
+  const maxOffset = opts.maxOffset ?? ACTIVITY_MAX_OFFSET;
+  const seen = new Set<string>();
+  let end = params.end;
+
   for (;;) {
-    const data = await fetcher.getJson("/activity", {
-      query: {
-        user: params.user,
-        start: params.start,
-        end: params.end,
-        type: params.type ?? "TRADE",
-        sortBy: params.sortBy ?? "TIMESTAMP",
-        limit,
-        offset,
-      },
-    });
-    const page = z.array(activityItemSchema).parse(data);
-    for (const item of page) yield item;
-    if (page.length < limit) break;
-    offset += limit;
+    let offset = 0;
+    let oldest = Infinity;
+    let newInWindow = 0;
+
+    for (;;) {
+      const data = await fetcher.getJson("/activity", {
+        query: {
+          user: params.user,
+          start: params.start,
+          end,
+          type: params.type ?? "TRADE",
+          sortBy: params.sortBy ?? "TIMESTAMP",
+          limit,
+          offset,
+        },
+      });
+      const page = z.array(activityItemSchema).parse(data);
+      for (const item of page) {
+        const key = `${item.transactionHash}:${item.asset}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        newInWindow += 1;
+        if (item.timestamp < oldest) oldest = item.timestamp;
+        yield item;
+      }
+      if (page.length < limit) return; // drained everything down to `start`
+      offset += limit;
+      if (offset > maxOffset) break; // hit the cap → advance the window
+    }
+
+    // No progress possible (all duplicates / no timestamps) → stop.
+    if (newInWindow === 0 || !Number.isFinite(oldest)) return;
+    end = oldest - 1;
   }
 }
 
@@ -75,9 +107,10 @@ export async function* iterateActivity(
 export async function getActivity(
   params: ActivityParams,
   fetcher: RateLimitedFetcher = dataFetcher,
+  opts: { maxOffset?: number } = {},
 ): Promise<ActivityItem[]> {
   const out: ActivityItem[] = [];
-  for await (const item of iterateActivity(params, fetcher)) out.push(item);
+  for await (const item of iterateActivity(params, fetcher, opts)) out.push(item);
   return out;
 }
 
