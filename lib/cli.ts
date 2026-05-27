@@ -11,3 +11,14 @@ export function isEntrypoint(importMetaUrl: string): boolean {
     !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(importMetaUrl)
   );
 }
+
+/** Value of a `--name value` CLI flag, or undefined. */
+export function getArg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+/** First positional (non-flag) argument after the script name, or undefined. */
+export function getPositional(): string | undefined {
+  return process.argv.slice(2).find((a) => !a.startsWith("--"));
+}

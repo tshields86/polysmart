@@ -8,6 +8,8 @@ beats holding USDC, after realistic lag and slippage.
 private keys. See `TASK.md` for scope, `TECHNICAL_SPEC.md` for architecture, and
 `CLAUDE.md` for conventions and gotchas.
 
+**To actually run the pipeline end-to-end, see [`RUNBOOK.md`](RUNBOOK.md).**
+
 ## Requirements
 
 - Node.js 22+
@@ -33,21 +35,23 @@ npm run test             # vitest run
 npm run db:migrate       # apply pending migrations
 npm run db:reset         # drop and rebuild (dev only)
 
-# Sync jobs (manual; same code path as future cron)
+# Sync jobs (manual; same code path as future cron) — run in this order
 npm run sync:leaderboard
-npm run sync:wallets
+npm run sync:wallets -- --limit 20   # omit --limit to sync ALL wallets (slow)
 npm run sync:markets
-npm run sync:trades
+npm run sync:trades                  # optional
+npm run classify:all                 # after markets are synced
 
-# Backtest
-npm run backtest -- --from 2024-01-01 --to 2025-06-01 --lag 15 --size 1000
-npm run backtest:sensitivity -- --from 2024-01-01 --to 2025-06-01
+# Backfill historical leaderboards, then backtest
+npm run backfill:leaderboard -- --from 2024-06-01 --to 2026-05-01
+npm run backtest -- --from 2024-06-01 --to 2026-05-01 --lag 15 --size 1000
+npm run backtest:sensitivity -- --from 2024-06-01 --to 2026-05-01
 
 # Debug helpers
 npm run inspect:wallet -- 0xabc123...
-npm run classify:all
 ```
 
-> Build status: **Step 1 (scaffold)** complete — compiles and lints; no behavior
-> yet. Subsequent steps (DB layer, API clients, sync jobs, classifier,
-> backtester, dashboard) land in order per the build plan.
+> Build status: the analytical pipeline (DB, API clients, sync jobs, classifier,
+> historical backfill, walk-forward backtester, sensitivity sweep) is complete
+> and runnable from the CLI — see [`RUNBOOK.md`](RUNBOOK.md). The Next.js
+> dashboard is deferred (explicitly droppable; the CLI report is the deliverable).

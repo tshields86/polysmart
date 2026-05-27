@@ -97,6 +97,13 @@ describe("syncWallets", () => {
     expect(row.first_seen_ts).toBe(1779895852);
     expect(row.pseudonym).toBe("Distant-Traditionalism");
   });
+
+  it("respects walletLimit", async () => {
+    const db = freshDb();
+    db.prepare("INSERT INTO wallets (proxy_wallet) VALUES ('0xa'),('0xb'),('0xc')").run();
+    const summary = await syncWallets({ db, fetcher: stubFetcher([]), walletLimit: 1 });
+    expect(summary.walletsProcessed).toBe(1);
+  });
 });
 
 describe("syncMarkets", () => {

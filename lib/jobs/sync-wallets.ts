@@ -1,5 +1,5 @@
 import type Database from "better-sqlite3";
-import { isEntrypoint } from "@/lib/cli";
+import { getArg, isEntrypoint } from "@/lib/cli";
 import { getDb } from "@/lib/db/client";
 import {
   selectSyncableWallets,
@@ -99,7 +99,9 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
 }
 
 if (isEntrypoint(import.meta.url)) {
-  syncWallets()
+  // --limit N caps how many wallets are synced (the full pull can be very large).
+  const limit = getArg("limit");
+  syncWallets({ walletLimit: limit ? Number(limit) : undefined })
     .then((s) =>
       console.log(`Done: ${s.walletsProcessed} wallets, ${s.tradesInserted} new trades`),
     )
