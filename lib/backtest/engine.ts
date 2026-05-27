@@ -65,7 +65,7 @@ export function paramsFromConfig(overrides: Partial<BacktestParams> = {}): Backt
 export function runBacktest(
   db: Database.Database,
   params: BacktestParams,
-  opts: { persist?: boolean } = {},
+  opts: { persist?: boolean; meta?: Record<string, unknown> } = {},
 ): BacktestResult {
   const persist = opts.persist ?? true;
 
@@ -223,7 +223,7 @@ export function runBacktest(
   if (persist) {
     runId = insertBacktestRun(db, {
       created_at_ts: Math.floor(Date.now() / 1000),
-      params_json: JSON.stringify(params),
+      params_json: JSON.stringify(opts.meta ? { ...params, _meta: opts.meta } : params),
       eval_start_ts: params.evalStartTs,
       eval_end_ts: params.evalEndTs,
       n_signals: metrics.nSignals,

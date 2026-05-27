@@ -51,6 +51,25 @@ export const DEFAULT_THRESHOLDS: FilterThresholds = {
   smartMoneyMedianHoldMaxDays: config.filters.smartMoneyMaxHoldDays,
 };
 
+/** Sweep presets. "strict" is the default. "loose" excludes fewer wallets as
+ *  MM/arb and lowers the smart-money bar (a wider, noisier watchlist). The
+ *  "off" mode skips classification entirely and is handled by the engine. */
+export const STRICT_THRESHOLDS: FilterThresholds = DEFAULT_THRESHOLDS;
+
+export const LOOSE_THRESHOLDS: FilterThresholds = {
+  mmTradesPerDay: 500,
+  mmMedianHoldMinutes: 10,
+  mmBothSidesFraction: 0.5,
+  arbCloseMinutes: 2,
+  arbCloseFraction: 0.8,
+  arbMedianPnlUsd: 2,
+  smartMoneyMinResolvedPositions: 5,
+  smartMoneyMinWinRate: 0.5,
+  smartMoneyWinRateHoldHours: 2,
+  smartMoneyMedianHoldMinHours: 0.5,
+  smartMoneyMedianHoldMaxDays: 30,
+};
+
 export interface ClassifyInput {
   trades: PositionTrade[];
   resolutions: Map<string, MarketResolution>;
