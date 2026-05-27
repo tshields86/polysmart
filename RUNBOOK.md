@@ -36,10 +36,16 @@ and backtester need market resolutions from (c); so `classify:all` after (c) is
 what produces accurate `smart_money` labels.
 
 > ⚠️ **`sync:wallets` is the heavy step.** Without `--limit` it pulls the entire
-> trade history of *every* leaderboard wallet (up to ~500, some with thousands
-> of trades) at 25 req/s — minutes to hours. Use `--limit N` for a quick run;
-> it processes never-synced wallets first. Re-running is incremental and
-> idempotent (it resumes from each wallet's sync cursor).
+> trade history of *every* leaderboard wallet (up to ~500, some with tens of
+> thousands of trades) at 25 req/s. Use `--limit N` for a quick run; it
+> processes never-synced wallets first. Re-running is incremental and idempotent
+> (it resumes from each wallet's sync cursor).
+>
+> **Pre-screen:** before a wallet's first full pull, one page of recent activity
+> reveals its trading rate; obvious high-frequency bots (>500 trades/day by
+> default) are classified `market_maker` and skipped — no point pulling 100k+
+> trades for a wallet the backtest will never copy. Tune with
+> `--prescreen-rate N`, or disable with `--no-prescreen`.
 
 ## 2. Reconstruct history, then backtest
 

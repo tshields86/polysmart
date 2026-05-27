@@ -6,7 +6,8 @@ import { runMigrations } from "@/lib/db/migrate";
 import { RateLimitedFetcher } from "@/lib/polymarket/fetcher";
 import { upsertTrade } from "@/lib/db/queries";
 import { syncLeaderboard } from "@/lib/jobs/sync-leaderboard";
-import { syncWallets } from "@/lib/jobs/sync-wallets";
+import { syncWallets, sampleTradesPerDay } from "@/lib/jobs/sync-wallets";
+import type { ActivityItem } from "@/lib/polymarket/types";
 import { syncMarkets } from "@/lib/jobs/sync-markets";
 import { syncTrades } from "@/lib/jobs/sync-trades";
 
@@ -23,14 +24,35 @@ function loadFixture(name: string): unknown {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
 }
 
-/** A fetcher returning a fixed body for every request, with instant sleeps. */
-function stubFetcher(body: unknown): RateLimitedFetcher {
+/** A fetcher returning a fixed body (or handler(url) result) for every request. */
+function stubFetcher(handler: unknown | ((url: string) => unknown)): RateLimitedFetcher {
   return new RateLimitedFetcher({
     baseUrl: "https://example.test",
     maxReqPerSec: Infinity,
     sleepImpl: () => Promise.resolve(),
-    fetchImpl: (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch,
+    fetchImpl: (async (url: string) => {
+      const body = typeof handler === "function" ? (handler as (u: string) => unknown)(url) : handler;
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as unknown as typeof fetch,
   });
+}
+
+/** 500 activity items spanning `spanSeconds`, newest first (DESC). */
+function fastPage(wallet: string, spanSeconds: number): ActivityItem[] {
+  const step = spanSeconds / 500;
+  return Array.from({ length: 500 }, (_, i): ActivityItem => ({
+    proxyWallet: wallet,
+    timestamp: Math.round(1_700_000_000 - i * step),
+    conditionId: "0xc",
+    type: "TRADE",
+    asset: `${i}`,
+    side: "BUY",
+    size: 1,
+    usdcSize: 1,
+    price: 0.5,
+    outcomeIndex: 0,
+    transactionHash: `0x${i}`,
+  }));
 }
 
 const count = (db: Database.Database, table: string): number =>
@@ -103,6 +125,44 @@ describe("syncWallets", () => {
     db.prepare("INSERT INTO wallets (proxy_wallet) VALUES ('0xa'),('0xb'),('0xc')").run();
     const summary = await syncWallets({ db, fetcher: stubFetcher([]), walletLimit: 1 });
     expect(summary.walletsProcessed).toBe(1);
+  });
+
+  it("pre-screens a high-frequency wallet as a bot without a full pull", async () => {
+    const db = freshDb();
+    db.prepare("INSERT INTO wallets (proxy_wallet) VALUES ('0xbot')").run();
+    // 500 trades over ~8 hours → ~1500/day → well past the 500/day bar.
+    const summary = await syncWallets({ db, fetcher: stubFetcher(fastPage("0xbot", 8 * 3600)) });
+
+    expect(summary.prescreenedBots).toBe(1);
+    expect(summary.walletsProcessed).toBe(0);
+    expect(count(db, "trades")).toBe(0); // nothing pulled
+    const w = db
+      .prepare("SELECT classification, classification_reason FROM wallets WHERE proxy_wallet='0xbot'")
+      .get() as { classification: string; classification_reason: string };
+    expect(w.classification).toBe("market_maker");
+    expect(w.classification_reason).toMatch(/pre-screen/);
+  });
+
+  it("does a full pull when pre-screen is disabled", async () => {
+    const db = freshDb();
+    db.prepare("INSERT INTO wallets (proxy_wallet) VALUES ('0xbot')").run();
+    const items = fastPage("0xbot", 8 * 3600);
+    const fetcher = stubFetcher((url: string) => {
+      const offset = Number(new URL(url).searchParams.get("offset") ?? "0");
+      return items.slice(offset, offset + 500);
+    });
+    const summary = await syncWallets({ db, fetcher, prescreen: false });
+    expect(summary.prescreenedBots).toBe(0);
+    expect(summary.walletsProcessed).toBe(1);
+    expect(count(db, "trades")).toBe(500);
+  });
+});
+
+describe("sampleTradesPerDay", () => {
+  it("reflects trading rate from a page sample", () => {
+    expect(sampleTradesPerDay(fastPage("0xw", 8 * 3600))).toBeGreaterThan(1000);
+    expect(sampleTradesPerDay(fastPage("0xw", 100 * 86400))).toBeLessThan(10);
+    expect(sampleTradesPerDay([])).toBe(0);
   });
 });
 

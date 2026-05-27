@@ -23,6 +23,7 @@ const SQL = {
   selectConditionIdsNeedingSync: load("select_condition_ids_needing_sync.sql"),
   upsertMarket: load("upsert_market.sql"),
   selectWallet: load("select_wallet.sql"),
+  deleteWalletTrades: load("delete_wallet_trades.sql"),
   selectWalletTrades: load("select_wallet_trades.sql"),
   selectWalletMarketResolutions: load("select_wallet_market_resolutions.sql"),
   updateWalletClassification: load("update_wallet_classification.sql"),
@@ -135,6 +136,10 @@ export interface WalletRow {
 
 export function selectWallet(db: Database.Database, proxyWallet: string): WalletRow | undefined {
   return db.prepare(SQL.selectWallet).get({ proxy_wallet: proxyWallet }) as WalletRow | undefined;
+}
+
+export function deleteWalletTrades(db: Database.Database, proxyWallet: string): void {
+  db.prepare(SQL.deleteWalletTrades).run({ proxy_wallet: proxyWallet });
 }
 
 export interface WalletTradeRow {

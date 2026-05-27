@@ -20,9 +20,10 @@ function main(): void {
   console.log(`trades: ${trades.n} spanning ${day(trades.a)} → ${day(trades.b)}`);
 
   console.log(`wallets: ${count(db, "SELECT COUNT(*) n FROM wallets")} total, ` +
-    `${count(db, "SELECT COUNT(*) n FROM wallets WHERE last_synced_ts IS NOT NULL")} synced`);
+    `${count(db, "SELECT COUNT(*) n FROM wallets WHERE last_synced_ts IS NOT NULL")} synced, ` +
+    `${count(db, "SELECT COUNT(*) n FROM wallets WHERE classified_at_ts IS NOT NULL")} classified`);
   const byClass = db
-    .prepare("SELECT classification, COUNT(*) n FROM wallets WHERE last_synced_ts IS NOT NULL GROUP BY classification ORDER BY n DESC")
+    .prepare("SELECT classification, COUNT(*) n FROM wallets WHERE classified_at_ts IS NOT NULL GROUP BY classification ORDER BY n DESC")
     .all() as { classification: string; n: number }[];
   for (const c of byClass) console.log(`  ${c.classification.padEnd(13)} ${c.n}`);
 

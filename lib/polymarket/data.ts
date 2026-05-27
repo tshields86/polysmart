@@ -103,6 +103,18 @@ export async function* iterateActivity(
   }
 }
 
+/** One newest-first page of /activity — cheap signal for pre-screening a wallet. */
+export async function getRecentActivity(
+  user: string,
+  fetcher: RateLimitedFetcher = dataFetcher,
+  limit: number = MAX_LIMIT,
+): Promise<ActivityItem[]> {
+  const data = await fetcher.getJson("/activity", {
+    query: { user, type: "TRADE", sortBy: "TIMESTAMP", limit, offset: 0 },
+  });
+  return z.array(activityItemSchema).parse(data);
+}
+
 /** Collects a wallet's full /activity into an array. Beware: can be thousands. */
 export async function getActivity(
   params: ActivityParams,

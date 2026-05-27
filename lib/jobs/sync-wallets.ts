@@ -2,13 +2,15 @@ import type Database from "better-sqlite3";
 import { getArg, isEntrypoint } from "@/lib/cli";
 import { getDb } from "@/lib/db/client";
 import {
+  deleteWalletTrades,
   selectSyncableWallets,
   updateWalletAfterSync,
+  updateWalletClassification,
   upsertTrade,
   type TradeRow,
 } from "@/lib/db/queries";
 import { dataFetcher, RateLimitedFetcher } from "@/lib/polymarket/fetcher";
-import { iterateActivity } from "@/lib/polymarket/data";
+import { getRecentActivity, iterateActivity } from "@/lib/polymarket/data";
 import type { ActivityItem } from "@/lib/polymarket/types";
 import { classifyStoredWallet } from "@/lib/backtest/classify-wallets";
 
@@ -18,6 +20,12 @@ import { classifyStoredWallet } from "@/lib/backtest/classify-wallets";
  * re-runs the classifier. First sync of a wallet can be thousands of trades,
  * so we commit in batches of 500 (TECHNICAL_SPEC §sync:wallets).
  *
+ * Pre-screen: before the (expensive) first full pull, one page of recent
+ * activity gives the wallet's trading rate. Obvious high-frequency bots are
+ * classified market_maker and skipped — no point pulling 180k trades for a
+ * wallet the backtest will never copy. Conservative bar so borderline
+ * smart-money wallets are never skipped.
+ *
  * Classification is most accurate once sync:markets has run (it needs market
  * resolution state); it degrades gracefully otherwise. Re-run classify:all
  * after a markets sync to refresh.
@@ -25,17 +33,33 @@ import { classifyStoredWallet } from "@/lib/backtest/classify-wallets";
 
 const BATCH_SIZE = 500;
 const PROGRESS_EVERY = 2000; // log a progress line every N activities pulled
+const PRESCREEN_SAMPLE = 500; // page size that must be full to judge a wallet
+const DEFAULT_PRESCREEN_MAX_TRADES_PER_DAY = 500; // well above the 200/day MM line
 
 export interface SyncWalletsOptions {
   db?: Database.Database;
   fetcher?: RateLimitedFetcher;
   /** Cap the number of wallets processed in one run (dev convenience). */
   walletLimit?: number;
+  /** Pre-screen and skip obvious bots before a full pull (default true). */
+  prescreen?: boolean;
+  /** Trades/day above which a wallet is pre-screened out (default 500). */
+  prescreenMaxTradesPerDay?: number;
 }
 
 export interface SyncWalletsSummary {
   walletsProcessed: number;
+  prescreenedBots: number;
   tradesInserted: number;
+}
+
+/** Trades/day implied by one newest-first page of activity (DESC by timestamp). */
+export function sampleTradesPerDay(page: ActivityItem[]): number {
+  if (page.length < 2) return 0;
+  const newest = page[0].timestamp;
+  const oldest = page[page.length - 1].timestamp;
+  const days = Math.max((newest - oldest) / 86400, 1 / 24); // floor at 1h
+  return page.length / days;
 }
 
 function toTradeRow(wallet: string, item: ActivityItem): TradeRow {
@@ -56,16 +80,39 @@ function toTradeRow(wallet: string, item: ActivityItem): TradeRow {
 export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWalletsSummary> {
   const db = opts.db ?? getDb();
   const fetcher = opts.fetcher ?? dataFetcher;
+  const prescreen = opts.prescreen ?? true;
+  const maxTradesPerDay = opts.prescreenMaxTradesPerDay ?? DEFAULT_PRESCREEN_MAX_TRADES_PER_DAY;
 
   let wallets = selectSyncableWallets(db);
   if (opts.walletLimit !== undefined) wallets = wallets.slice(0, opts.walletLimit);
 
   let tradesInserted = 0;
+  let walletsProcessed = 0;
+  let prescreenedBots = 0;
   let index = 0;
   console.log(`sync:wallets — ${wallets.length} wallet(s) to process`);
 
   for (const { proxy_wallet, last_synced_ts } of wallets) {
     index += 1;
+
+    // Pre-screen never-synced wallets: one page reveals the trading rate.
+    if (prescreen && last_synced_ts == null) {
+      const sample = await getRecentActivity(proxy_wallet, fetcher, PRESCREEN_SAMPLE);
+      const rate = sampleTradesPerDay(sample);
+      if (sample.length >= PRESCREEN_SAMPLE && rate > maxTradesPerDay) {
+        deleteWalletTrades(db, proxy_wallet); // clear any partial prior pull
+        updateWalletClassification(db, {
+          proxy_wallet,
+          classification: "market_maker",
+          reason: `pre-screen: ~${Math.round(rate)} trades/day (full history skipped)`,
+          classified_at_ts: Math.floor(Date.now() / 1000),
+        });
+        prescreenedBots += 1;
+        console.log(`[${index}/${wallets.length}] ${proxy_wallet}: pre-screened bot ~${Math.round(rate)}/day — skipped`);
+        continue;
+      }
+    }
+
     let pulled = 0;
     let nextMark = PROGRESS_EVERY;
     let pending: TradeRow[] = [];
@@ -104,10 +151,11 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       display_name: latestName,
     });
     const { classification } = classifyStoredWallet(db, proxy_wallet);
+    walletsProcessed += 1;
     console.log(`[${index}/${wallets.length}] ${proxy_wallet}: ${pulled} activities → ${classification}`);
   }
 
-  return { walletsProcessed: wallets.length, tradesInserted };
+  return { walletsProcessed, prescreenedBots, tradesInserted };
 }
 
 if (isEntrypoint(import.meta.url)) {
@@ -121,9 +169,16 @@ if (isEntrypoint(import.meta.url)) {
       process.exit(1);
     }
   }
-  syncWallets({ walletLimit })
+  const rateArg = getArg("prescreen-rate");
+  syncWallets({
+    walletLimit,
+    prescreen: !process.argv.includes("--no-prescreen"),
+    prescreenMaxTradesPerDay: rateArg ? Number(rateArg) : undefined,
+  })
     .then((s) =>
-      console.log(`Done: ${s.walletsProcessed} wallets, ${s.tradesInserted} new trades`),
+      console.log(
+        `Done: ${s.walletsProcessed} synced, ${s.prescreenedBots} pre-screened bots, ${s.tradesInserted} new trades`,
+      ),
     )
     .catch((err) => {
       console.error(err);
