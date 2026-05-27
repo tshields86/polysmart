@@ -1,0 +1,25 @@
+[
+  {
+    "id": "12",
+    "question": "Will Joe Biden get Coronavirus before the election?",
+    "conditionId": "0xe3b423dfad8c22ff75c9899c4e8176f628cf4ad4caa00481764d320e7415f7a9",
+    "slug": "will-joe-biden-get-coronavirus-before-the-election",
+    "endDate": "2020-11-04T00:00:00Z",
+    "endDateIso": "2020-11-04",
+    "category": "US-current-affairs",
+    "active": true,
+    "closed": true,
+    "archived": false,
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0\", \"1\"]",
+    "clobTokenIds": "[\"53135072462907880191400140706440867753044989936304433583131786753949599718775\", \"60869871469376321574904667328762911501870754872924453995477779862968218702336\"]",
+    "events": [
+      {
+        "id": "4690",
+        "slug": "will-joe-biden-get-coronavirus-before-the-election",
+        "ticker": "will-joe-biden-get-coronavirus-before-the-election",
+        "title": "Will Joe Biden get Coronavirus before the election?"
+      }
+    ]
+  }
+]

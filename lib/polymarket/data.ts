@@ -1,0 +1,138 @@
+import { z } from "zod";
+import { dataFetcher, RateLimitedFetcher } from "@/lib/polymarket/fetcher";
+import {
+  activityItemSchema,
+  leaderboardEntrySchema,
+  positionSchema,
+  tradeSchema,
+  walletValueSchema,
+  type ActivityItem,
+  type LeaderboardEntry,
+  type Position,
+  type Trade,
+} from "@/lib/polymarket/types";
+
+/**
+ * Data API client — leaderboard, activity, trades, positions, value. One
+ * function per documented endpoint. Throttled by the shared `dataFetcher`.
+ */
+
+const MAX_LIMIT = 500;
+
+export type LeaderboardWindow = "1d" | "7d" | "30d" | "all";
+export type LeaderboardSort = "profit" | "volume";
+
+/**
+ * Top wallets from /v1/leaderboard. NOTE: as of recording, the endpoint sorts
+ * by PnL regardless of `sortBy` — the param is passed through but volume sorts
+ * appear ignored. Phase 1 sync only uses profit, so this is not load-bearing.
+ */
+export async function getLeaderboard(
+  params: { window: LeaderboardWindow; sortBy: LeaderboardSort; limit?: number },
+  fetcher: RateLimitedFetcher = dataFetcher,
+): Promise<LeaderboardEntry[]> {
+  const data = await fetcher.getJson("/v1/leaderboard", {
+    query: { window: params.window, sortBy: params.sortBy, limit: params.limit ?? MAX_LIMIT },
+  });
+  return z.array(leaderboardEntrySchema).parse(data);
+}
+
+export interface ActivityParams {
+  user: string;
+  start?: number; // Unix seconds
+  end?: number; // Unix seconds
+  type?: string; // defaults to TRADE
+  sortBy?: string; // defaults to TIMESTAMP
+}
+
+/** Walks every page of a wallet's /activity (offset/limit, max 500/page). */
+export async function* iterateActivity(
+  params: ActivityParams,
+  fetcher: RateLimitedFetcher = dataFetcher,
+): AsyncGenerator<ActivityItem> {
+  const limit = MAX_LIMIT;
+  let offset = 0;
+  for (;;) {
+    const data = await fetcher.getJson("/activity", {
+      query: {
+        user: params.user,
+        start: params.start,
+        end: params.end,
+        type: params.type ?? "TRADE",
+        sortBy: params.sortBy ?? "TIMESTAMP",
+        limit,
+        offset,
+      },
+    });
+    const page = z.array(activityItemSchema).parse(data);
+    for (const item of page) yield item;
+    if (page.length < limit) break;
+    offset += limit;
+  }
+}
+
+/** Collects a wallet's full /activity into an array. Beware: can be thousands. */
+export async function getActivity(
+  params: ActivityParams,
+  fetcher: RateLimitedFetcher = dataFetcher,
+): Promise<ActivityItem[]> {
+  const out: ActivityItem[] = [];
+  for await (const item of iterateActivity(params, fetcher)) out.push(item);
+  return out;
+}
+
+export interface TradesParams {
+  /** Paired with filterAmount — both or neither, else the API 400s (gotcha #3). */
+  filterType?: "CASH" | "TOKENS";
+  filterAmount?: number;
+  user?: string;
+  start?: number;
+  end?: number;
+  limit?: number;
+  offset?: number;
+}
+
+/** Trades across all wallets over a threshold. Used for sanity views, not the core backtest. */
+export async function getTrades(
+  params: TradesParams = {},
+  fetcher: RateLimitedFetcher = dataFetcher,
+): Promise<Trade[]> {
+  if ((params.filterType === undefined) !== (params.filterAmount === undefined)) {
+    throw new Error(
+      "filterType and filterAmount must be provided together or omitted together (Data API returns 400 otherwise)",
+    );
+  }
+  const data = await fetcher.getJson("/trades", {
+    query: {
+      filterType: params.filterType,
+      filterAmount: params.filterAmount,
+      user: params.user,
+      start: params.start,
+      end: params.end,
+      limit: params.limit ?? MAX_LIMIT,
+      offset: params.offset ?? 0,
+    },
+  });
+  return z.array(tradeSchema).parse(data);
+}
+
+/** Current open positions for a wallet. */
+export async function getPositions(
+  params: { user: string; limit?: number },
+  fetcher: RateLimitedFetcher = dataFetcher,
+): Promise<Position[]> {
+  const data = await fetcher.getJson("/positions", {
+    query: { user: params.user, limit: params.limit },
+  });
+  return z.array(positionSchema).parse(data);
+}
+
+/** Total position value (USD) for a wallet, for sizing context. 0 if unknown. */
+export async function getWalletValue(
+  user: string,
+  fetcher: RateLimitedFetcher = dataFetcher,
+): Promise<number> {
+  const data = await fetcher.getJson("/value", { query: { user } });
+  const values = z.array(walletValueSchema).parse(data);
+  return values[0]?.value ?? 0;
+}

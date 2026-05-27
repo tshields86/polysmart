@@ -1,0 +1,21 @@
+[
+  {
+    "proxyWallet": "0x9495425feeb0c250accb89275c97587011b19a27",
+    "timestamp": 1779895852,
+    "conditionId": "0x935ebc018e4540eb0dfb05bf1a19403252debdb2657bfa7293f64b2c10f338cd",
+    "type": "TRADE",
+    "size": 35.26,
+    "usdcSize": 15.867,
+    "transactionHash": "0xbb1cd4b2cad06408123f81c6b90422df2febcf246d39a8b82bfebc056b26bb28",
+    "price": 0.45,
+    "asset": "36854703110646595906982496130974148773481332296273833118405373971558164964206",
+    "side": "BUY",
+    "outcomeIndex": 1,
+    "title": "New York Yankees vs. Kansas City Royals: O/U 8.5",
+    "slug": "mlb-nyy-kc-2026-05-27-total-8pt5",
+    "eventSlug": "mlb-nyy-kc-2026-05-27",
+    "outcome": "Under",
+    "name": "LaBradfordSmith22",
+    "pseudonym": "Distant-Traditionalism"
+  }
+]
