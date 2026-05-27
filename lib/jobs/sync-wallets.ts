@@ -94,20 +94,27 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
 
   for (const { proxy_wallet, last_synced_ts } of wallets) {
     index += 1;
+    const neverSynced = last_synced_ts == null;
 
-    // Pre-screen never-synced wallets: one page reveals the trading rate.
-    if (prescreen && last_synced_ts == null) {
+    // A confirmed bot is `excluded` (not just market_maker) so future syncs
+    // skip it entirely, and its partial pull is discarded.
+    const excludeAsBot = (reason: string) => {
+      deleteWalletTrades(db, proxy_wallet);
+      updateWalletClassification(db, {
+        proxy_wallet,
+        classification: "excluded",
+        reason,
+        classified_at_ts: Math.floor(Date.now() / 1000),
+      });
+      prescreenedBots += 1;
+    };
+
+    // Pre-screen: one page reveals the recent trading rate (cheap, 1 request).
+    if (prescreen && neverSynced) {
       const sample = await getRecentActivity(proxy_wallet, fetcher, PRESCREEN_SAMPLE);
       const rate = sampleTradesPerDay(sample);
       if (sample.length >= PRESCREEN_SAMPLE && rate > maxTradesPerDay) {
-        deleteWalletTrades(db, proxy_wallet); // clear any partial prior pull
-        updateWalletClassification(db, {
-          proxy_wallet,
-          classification: "market_maker",
-          reason: `pre-screen: ~${Math.round(rate)} trades/day (full history skipped)`,
-          classified_at_ts: Math.floor(Date.now() / 1000),
-        });
-        prescreenedBots += 1;
+        excludeAsBot(`market-maker pre-screen (~${Math.round(rate)} trades/day), history skipped`);
         console.log(`[${index}/${wallets.length}] ${proxy_wallet}: pre-screened bot ~${Math.round(rate)}/day — skipped`);
         continue;
       }
@@ -115,6 +122,9 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
 
     let pulled = 0;
     let nextMark = PROGRESS_EVERY;
+    let newestTs = 0;
+    let oldestTs = 0;
+    let abortedRate = 0;
     let pending: TradeRow[] = [];
     let latestName: string | null = null;
     let latestPseudonym: string | null = null;
@@ -133,6 +143,8 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       { user: proxy_wallet, start: last_synced_ts ?? undefined },
       fetcher,
     )) {
+      if (pulled === 0) newestTs = item.timestamp;
+      oldestTs = item.timestamp;
       latestName = item.name ?? latestName;
       latestPseudonym = item.pseudonym ?? latestPseudonym;
       pending.push(toTradeRow(proxy_wallet, item));
@@ -141,10 +153,27 @@ export async function syncWallets(opts: SyncWalletsOptions = {}): Promise<SyncWa
       if (pulled >= nextMark) {
         console.log(`    …${pulled} activities pulled`);
         nextMark += PROGRESS_EVERY;
+        // Backstop: a bot that slipped the recent-only pre-screen is caught
+        // here once the running rate over everything pulled is clearly high.
+        if (prescreen && neverSynced && pulled >= PRESCREEN_SAMPLE) {
+          const days = Math.max((newestTs - oldestTs) / 86400, 1 / 24);
+          const rate = pulled / days;
+          if (rate > maxTradesPerDay) {
+            abortedRate = rate;
+            break;
+          }
+        }
       }
     }
-    flush();
 
+    if (abortedRate > 0) {
+      pending = []; // drop the uncommitted batch
+      excludeAsBot(`market-maker (~${Math.round(abortedRate)} trades/day), aborted after ${pulled} activities`);
+      console.log(`[${index}/${wallets.length}] ${proxy_wallet}: high-frequency ~${Math.round(abortedRate)}/day — aborted after ${pulled}, skipped`);
+      continue;
+    }
+
+    flush();
     updateWalletAfterSync(db, {
       proxy_wallet,
       pseudonym: latestPseudonym,

@@ -41,11 +41,14 @@ what produces accurate `smart_money` labels.
 > processes never-synced wallets first. Re-running is incremental and idempotent
 > (it resumes from each wallet's sync cursor).
 >
-> **Pre-screen:** before a wallet's first full pull, one page of recent activity
-> reveals its trading rate; obvious high-frequency bots (>500 trades/day by
-> default) are classified `market_maker` and skipped — no point pulling 100k+
-> trades for a wallet the backtest will never copy. Tune with
-> `--prescreen-rate N`, or disable with `--no-prescreen`.
+> **Bot filtering (two layers).** Before a wallet's first full pull, one page of
+> recent activity reveals its trading rate; obvious high-frequency bots (>500
+> trades/day by default) are marked `excluded` and skipped. A wallet whose
+> *recent* activity looks calm but has a dense historical backlog slips that
+> check — so a **running-rate backstop aborts the pull mid-stream** once the rate
+> over everything pulled so far is clearly bot-level, discards the partial pull,
+> and excludes it. Either way the wallet won't be re-attempted. Tune with
+> `--prescreen-rate N`, or disable both with `--no-prescreen`.
 
 ## 2. Reconstruct history, then backtest
 

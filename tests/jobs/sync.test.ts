@@ -139,8 +139,61 @@ describe("syncWallets", () => {
     const w = db
       .prepare("SELECT classification, classification_reason FROM wallets WHERE proxy_wallet='0xbot'")
       .get() as { classification: string; classification_reason: string };
-    expect(w.classification).toBe("market_maker");
+    expect(w.classification).toBe("excluded");
     expect(w.classification_reason).toMatch(/pre-screen/);
+  });
+
+  it("aborts mid-pull when a bot slips the recent-only pre-screen", async () => {
+    const db = freshDb();
+    db.prepare("INSERT INTO wallets (proxy_wallet) VALUES ('0xsneaky')").run();
+
+    // Newest 500 spread over 5 days (calm → passes pre-screen at 500/day bar),
+    // then a dense backlog packed into ~1.5h (the historical bot behavior).
+    const BASE = 1_700_000_000;
+    const recent = Array.from({ length: 500 }, (_, i): ActivityItem => ({
+      proxyWallet: "0xsneaky",
+      timestamp: BASE - Math.round((i * 5 * 86400) / 500),
+      conditionId: "0xc",
+      type: "TRADE",
+      asset: `r${i}`,
+      side: "BUY",
+      size: 1,
+      usdcSize: 1,
+      price: 0.5,
+      outcomeIndex: 0,
+      transactionHash: `0xr${i}`,
+    }));
+    const backlog = Array.from({ length: 5000 }, (_, j): ActivityItem => ({
+      proxyWallet: "0xsneaky",
+      timestamp: BASE - 5 * 86400 - j,
+      conditionId: "0xc",
+      type: "TRADE",
+      asset: `b${j}`,
+      side: "BUY",
+      size: 1,
+      usdcSize: 1,
+      price: 0.5,
+      outcomeIndex: 0,
+      transactionHash: `0xb${j}`,
+    }));
+    const all = [...recent, ...backlog]; // DESC by timestamp
+    const fetcher = stubFetcher((url: string) => {
+      const params = new URL(url).searchParams;
+      const end = params.get("end");
+      const offset = Number(params.get("offset") ?? "0");
+      const filtered = end == null ? all : all.filter((x) => x.timestamp <= Number(end));
+      return filtered.slice(offset, offset + 500);
+    });
+
+    const summary = await syncWallets({ db, fetcher });
+    expect(summary.prescreenedBots).toBe(1); // caught by the running-rate backstop
+    expect(summary.walletsProcessed).toBe(0);
+    expect(count(db, "trades")).toBe(0); // partial pull discarded
+    const w = db
+      .prepare("SELECT classification, classification_reason FROM wallets WHERE proxy_wallet='0xsneaky'")
+      .get() as { classification: string; classification_reason: string };
+    expect(w.classification).toBe("excluded");
+    expect(w.classification_reason).toMatch(/aborted/);
   });
 
   it("does a full pull when pre-screen is disabled", async () => {
