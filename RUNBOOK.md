@@ -79,6 +79,7 @@ robust"** verdict (the TASK.md decision criterion).
 ## 3. Debugging
 
 ```bash
+npm run stats                        # DB snapshot: trade span, classifications, markets, snapshots
 npm run inspect:wallet -- 0xWALLET   # classification, position stats, recent trades
 npm run db:reset -- --force          # wipe and rebuild the DB (destructive)
 ```

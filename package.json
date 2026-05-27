@@ -21,7 +21,8 @@
     "backtest:sensitivity": "tsx scripts/run-sensitivity.ts",
     "backfill:leaderboard": "tsx scripts/backfill-leaderboard.ts",
     "inspect:wallet": "tsx scripts/inspect-wallet.ts",
-    "classify:all": "tsx scripts/classify-all.ts"
+    "classify:all": "tsx scripts/classify-all.ts",
+    "stats": "tsx scripts/db-stats.ts"
   },
   "dependencies": {
     "better-sqlite3": "^11.8.1",
