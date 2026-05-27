@@ -1,0 +1,25 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next
+/out
+next-env.d.ts
+
+# local database (never commit synced data)
+/data
+*.db
+*.db-shm
+*.db-wal
+
+# env
+.env
+.env.local
+.env*.local
+
+# test / build artifacts
+/coverage
+*.tsbuildinfo
+
+# OS / editor
+.DS_Store

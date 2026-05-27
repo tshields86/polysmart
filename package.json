@@ -1,0 +1,47 @@
+{
+  "name": "polysmart",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only Polymarket smart-money tracker and walk-forward backtester (Phase 1, local-only).",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "next lint",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:migrate": "tsx lib/db/migrate.ts",
+    "db:reset": "tsx lib/db/reset.ts",
+    "sync:leaderboard": "tsx lib/jobs/sync-leaderboard.ts",
+    "sync:wallets": "tsx lib/jobs/sync-wallets.ts",
+    "sync:markets": "tsx lib/jobs/sync-markets.ts",
+    "sync:trades": "tsx lib/jobs/sync-trades.ts",
+    "backtest": "tsx scripts/run-backtest.ts",
+    "backtest:sensitivity": "tsx scripts/run-sensitivity.ts",
+    "inspect:wallet": "tsx scripts/inspect-wallet.ts",
+    "classify:all": "tsx scripts/classify-all.ts"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "next": "^15.1.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^2.15.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.7",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^15.1.6",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.4"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
