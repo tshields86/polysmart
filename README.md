@@ -9,6 +9,7 @@ private keys. See `TASK.md` for scope, `TECHNICAL_SPEC.md` for architecture, and
 `CLAUDE.md` for conventions and gotchas.
 
 **To actually run the pipeline end-to-end, see [`RUNBOOK.md`](RUNBOOK.md).**
+**Phase 1 result and decision: [`RESULT.md`](RESULT.md).**
 
 ## Requirements
 
