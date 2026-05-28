@@ -64,7 +64,11 @@ function main(): void {
     allowSourceExit: hasFlag("source-exit"),
   });
 
-  const { runId, metrics: m } = runBacktest(getDb(), params);
+  console.log(`Running walk-forward backtest (${from} → ${to}, rebalance every ${params.rebalanceSeconds / DAY}d)…`);
+  const { runId, metrics: m } = runBacktest(getDb(), params, {
+    onProgress: ({ step, totalSteps, date, watchlistSize, signalsSoFar }) =>
+      console.log(`  [${step}/${totalSteps}] ${date}: watchlist ${watchlistSize}, ${signalsSoFar} signals so far`),
+  });
 
   console.log(`\n=== Backtest run #${runId} (${from} → ${to}) ===`);
   console.log(`signals: ${m.nSignals}  resolved: ${m.nResolved}  capital: ${usd(m.totalCapitalDeployedUsd)}`);

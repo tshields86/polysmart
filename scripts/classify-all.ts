@@ -7,7 +7,7 @@ import { classifyAllWallets } from "@/lib/backtest/classify-wallets";
  * non-excluded wallet. Run after sync:markets so resolution state is current.
  */
 function main(): void {
-  const summary = classifyAllWallets(getDb());
+  const summary = classifyAllWallets(getDb(), undefined, { log: (m) => console.log(m) });
   console.log(`Classified ${summary.walletsClassified} wallets:`);
   for (const [label, n] of Object.entries(summary.counts)) {
     console.log(`  ${label}: ${n}`);

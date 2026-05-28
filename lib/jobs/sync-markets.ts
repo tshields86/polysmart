@@ -86,9 +86,16 @@ export async function syncMarkets(opts: SyncMarketsOptions = {}): Promise<SyncMa
   const now = opts.now ?? Math.floor(Date.now() / 1000);
 
   const ids = selectConditionIdsNeedingSync(db, now - DAY_SECONDS);
-  if (ids.length === 0) return { requested: 0, upserted: 0 };
+  if (ids.length === 0) {
+    console.log("sync:markets — no markets need fetching");
+    return { requested: 0, upserted: 0 };
+  }
 
-  const markets = await getMarketsByConditionIds(ids, fetcher);
+  console.log(`sync:markets — fetching ${ids.length} market(s) from Gamma (~1 req/s)…`);
+  const markets = await getMarketsByConditionIds(ids, fetcher, {
+    onProgress: (done, total, found) =>
+      console.log(`  [${done}/${total} batches] ${found} markets fetched`),
+  });
   db.transaction(() => {
     for (const market of markets) upsertMarket(db, mapGammaMarket(market, now));
   })();

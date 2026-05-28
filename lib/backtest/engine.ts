@@ -70,10 +70,23 @@ export function paramsFromConfig(overrides: Partial<BacktestParams> = {}): Backt
   return base;
 }
 
+export interface BacktestProgress {
+  step: number;
+  totalSteps: number;
+  date: string;
+  watchlistSize: number;
+  signalsSoFar: number;
+}
+
 export function runBacktest(
   db: Database.Database,
   params: BacktestParams,
-  opts: { persist?: boolean; meta?: Record<string, unknown> } = {},
+  opts: {
+    persist?: boolean;
+    meta?: Record<string, unknown>;
+    /** Called once per rebalance date. Left unset by the sweep to stay quiet. */
+    onProgress?: (info: BacktestProgress) => void;
+  } = {},
 ): BacktestResult {
   const persist = opts.persist ?? true;
 
@@ -146,8 +159,11 @@ export function runBacktest(
   // --- Walk-forward signal collection ---------------------------------------
   const takenConditions = new Set<string>();
   const sims: SimulatedTrade[] = [];
+  const totalSteps = Math.floor((params.evalEndTs - params.evalStartTs) / params.rebalanceSeconds) + 1;
+  let step = 0;
 
   for (let t = params.evalStartTs; t <= params.evalEndTs; t += params.rebalanceSeconds) {
+    step += 1;
     const dateStr = new Date(t * 1000).toISOString().slice(0, 10);
     const leaderboard = selectLeaderboardAt(db, {
       date: dateStr,
@@ -160,6 +176,13 @@ export function runBacktest(
       if (params.mmFilterMode === "off" || isSmartAsOf(proxy_wallet, t)) watchlist.push(proxy_wallet);
       if (watchlist.length >= params.watchlistSize) break;
     }
+    opts.onProgress?.({
+      step,
+      totalSteps,
+      date: dateStr,
+      watchlistSize: watchlist.length,
+      signalsSoFar: sims.length,
+    });
     if (watchlist.length === 0) continue;
 
     const windowEnd = Math.min(t + params.rebalanceSeconds, params.evalEndTs);

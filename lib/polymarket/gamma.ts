@@ -80,14 +80,19 @@ export async function* iterateMarkets(
 export async function getMarketsByConditionIds(
   conditionIds: string[],
   fetcher: RateLimitedFetcher = gammaFetcher,
+  opts: { onProgress?: (batchesDone: number, totalBatches: number, found: number) => void } = {},
 ): Promise<GammaMarket[]> {
   if (conditionIds.length === 0) return [];
   const byId = new Map<string, GammaMarket>();
-  for (const batch of chunk(conditionIds, CONDITION_ID_BATCH)) {
+  const batches = chunk(conditionIds, CONDITION_ID_BATCH);
+  let done = 0;
+  for (const batch of batches) {
     for (const closed of [undefined, true] as const) {
       const page = await getMarkets({ conditionIds: batch, closed, limit: batch.length }, fetcher);
       for (const market of page) byId.set(market.conditionId, market);
     }
+    done += 1;
+    opts.onProgress?.(done, batches.length, byId.size);
   }
   return [...byId.values()];
 }

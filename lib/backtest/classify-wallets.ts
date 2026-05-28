@@ -73,7 +73,9 @@ export interface ClassifyAllSummary {
 export function classifyAllWallets(
   db: Database.Database,
   thresholds: FilterThresholds = DEFAULT_THRESHOLDS,
+  opts: { log?: (msg: string) => void } = {},
 ): ClassifyAllSummary {
+  const log = opts.log ?? (() => {});
   const counts: Record<Classification, number> = {
     smart_money: 0,
     market_maker: 0,
@@ -82,9 +84,13 @@ export function classifyAllWallets(
   };
   // Reuses the !excluded filter; classification overwrites prior values.
   const wallets = selectSyncableWallets(db);
+  log(`classify:all — ${wallets.length} wallet(s)`);
+  let i = 0;
   for (const { proxy_wallet } of wallets) {
+    i += 1;
     const { classification } = classifyStoredWallet(db, proxy_wallet, thresholds);
     counts[classification] += 1;
+    log(`  [${i}/${wallets.length}] ${proxy_wallet}: ${classification}`);
   }
   return { walletsClassified: wallets.length, counts };
 }

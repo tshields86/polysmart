@@ -71,6 +71,7 @@ export async function syncTrades(opts: SyncTradesOptions = {}): Promise<SyncTrad
 }
 
 if (isEntrypoint(import.meta.url)) {
+  console.log("sync:trades — fetching trades over the USD threshold…");
   syncTrades()
     .then((s) =>
       console.log(
